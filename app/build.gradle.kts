@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.agp.app)
+    alias(libs.plugins.compose.compiler)
 }
 
 // 签名信息优先取环境变量（可放到 CI Secrets），否则读仓库内的 keystore/keystore.properties
@@ -15,15 +16,19 @@ fun signingValue(env: String, prop: String): String? =
 
 android {
     namespace = "com.wxkb.ring1sound"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.wxkb.ring1sound"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -57,6 +62,10 @@ android {
         }
     }
 
+    buildFeatures {
+        compose = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -77,4 +86,12 @@ android {
 
 dependencies {
     compileOnly(libs.libxposed.api)
+    implementation(libs.libxposed.service)
+
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigationevent.compose)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.glass)
+    implementation(libs.miuix.icons.symbol)
 }
