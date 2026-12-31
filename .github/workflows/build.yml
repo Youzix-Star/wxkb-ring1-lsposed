@@ -24,10 +24,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: |
-            platforms;android-37.0
-            build-tools;37.0.0
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build debug APK
         run: |
