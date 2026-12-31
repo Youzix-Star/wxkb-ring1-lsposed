@@ -3,6 +3,7 @@ name: Build LSPosed Module
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # tag 构建时用于发布 Release
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -28,19 +31,42 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Build debug APK
+      - name: Build release + debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew clean assembleRelease assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare artifact
+      - name: Prepare artifacts
         run: |
           mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/wxkb-ring1-sound-release.apk
           cp app/build/outputs/apk/debug/app-debug.apk dist/wxkb-ring1-sound-debug.apk
+          ls -lh dist
 
-      - name: Upload APK
+      - name: Verify release APK signature
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs dist/wxkb-ring1-sound-release.apk
+          "$APKSIGNER" verify --verbose dist/wxkb-ring1-sound-debug.apk
+
+      - name: Upload release APK
         uses: actions/upload-artifact@v7
         with:
-          name: wxkb-ring1-sound
-          path: dist/*.apk
+          name: wxkb-ring1-sound-release
+          path: dist/wxkb-ring1-sound-release.apk
           if-no-files-found: error
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: wxkb-ring1-sound-debug
+          path: dist/wxkb-ring1-sound-debug.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/wxkb-ring1-sound-release.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true

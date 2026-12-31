@@ -28,7 +28,10 @@ private final void q3(Context context, int pathId, int stream, float volume)
 
 ```
 .
-├── .github/workflows/build.yml          # GitHub Actions 自动构建
+├── .github/workflows/build.yml          # GitHub Actions 自动构建（release + debug）
+├── keystore/
+│   ├── wxkb-release.jks                 # Release 签名密钥（自签名，仓库内自带）
+│   └── keystore.properties              # 签名配置，可用环境变量覆盖
 ├── app/src/main/
 │   ├── AndroidManifest.xml
 │   ├── assets/ring1.ogg                 # 内置音效
@@ -45,7 +48,7 @@ private final void q3(Context context, int pathId, int stream, float volume)
 
 ## 使用
 
-1. 安装构建出来的 `wxkb-ring1-sound-debug.apk`；
+1. 安装构建出来的 `wxkb-ring1-sound-release.apk`（推荐，R8 优化 + 正式签名）；
 2. 打开 LSPosed 管理器 → 模块 → 启用「微信输入法 Ring1 音效」；
 3. 作用域勾选 **微信输入法**（`com.tencent.wetype`），如未自动勾选请手动添加；
 4. 强行停止微信输入法（或在 LSPosed 里点“重启应用”），重新调用键盘即可；
@@ -55,12 +58,30 @@ private final void q3(Context context, int pathId, int stream, float volume)
 
 ## 构建
 
-推送到 GitHub 后，Actions 会自动执行 `.github/workflows/build.yml`，在 Artifact 中输出 `wxkb-ring1-sound-debug.apk`。
+推送到 GitHub 后，Actions 会自动执行 `.github/workflows/build.yml`，同时构建：
+
+| 产物 | 说明 |
+|---|---|
+| `wxkb-ring1-sound-release.apk` | **Release**：R8 混淆/压缩、资源裁剪、v2+v3 签名，可直接安装（约 22KB） |
+| `wxkb-ring1-sound-debug.apk` | Debug：不混淆、debug 签名，便于排查问题 |
+
+推送 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`）时，CI 还会自动创建 GitHub Release 并上传 release APK。
+
 本地构建需要 JDK 21、Android SDK Platform 37.0 与 Build-Tools 37.0.0：
 
 ```bash
+./gradlew assembleRelease   # 产物：app/build/outputs/apk/release/app-release.apk
 ./gradlew assembleDebug
 ```
+
+### 签名说明
+
+Release 包使用 `keystore/wxkb-release.jks`（RSA 4096、有效期 30 年、自签名）签名，配置写在
+`keystore/keystore.properties` 中，CI 与本地构建都可直接用。若不想把密钥放在仓库里，可在
+GitHub Actions 里配置同名环境变量覆盖：`RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、
+`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`。
+
+> 由于签名不同，从 debug 版切换过来时需要先卸载旧模块（在 LSPosed 里先停用也可以），再安装 release 版。
 
 ## 说明
 
