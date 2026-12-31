@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">微信输入法音效</string>
-    <string name="module_description">把微信输入法（WeType）的按键音效替换为华为小艺输入法内置的 17 种音效或自定义音频，支持音量倍率与实时切换。适用于微信输入法 4.0.5 (1446)。</string>
+    <string name="module_description">把微信输入法（WeType）的按键音效替换为华为小艺输入法内置的 17 种音效、导入的音效包或自定义音频，支持导入导出音效包、音量倍率与实时切换。适用于微信输入法 4.0.5 (1446)。</string>
 </resources>

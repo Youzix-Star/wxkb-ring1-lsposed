@@ -10,9 +10,13 @@ class Ring1App : Application(), XposedServiceHelper.OnServiceListener {
     lateinit var repository: SettingsRepository
         private set
 
+    lateinit var packs: PackRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         repository = SettingsRepository(this)
+        packs = PackRepository(this)
         XposedServiceHelper.registerListener(this)
     }
 

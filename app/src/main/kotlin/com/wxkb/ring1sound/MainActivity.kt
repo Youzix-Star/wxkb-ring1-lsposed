@@ -19,7 +19,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val repository = (application as Ring1App).repository
+        val app = application as Ring1App
+        val repository = app.repository
+        val packs = app.packs
         val versionName = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
         }.getOrNull() ?: "1.1.0"
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
                 }
                 SettingsScreen(
                     repository = repository,
+                    packs = packs,
                     versionName = versionName,
                 )
             }

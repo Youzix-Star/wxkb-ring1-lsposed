@@ -21,6 +21,10 @@ data class AppSettings(
     val blurEnabled: Boolean = true,
     /** 自定义音频版本号，每次导入/删除加一，Hook 侧据此重新加载音频 */
     val soundRev: Int = 0,
+    /** 当前音效来自哪个导入的音效包（内置音效为空） */
+    val selectedPack: String = "",
+    /** 当前音效在音效包里的 ID，用于界面高亮 */
+    val selectedPackSound: String = "",
 )
 
 /**
@@ -72,9 +76,12 @@ class SettingsRepository(context: Context) {
         }
         try {
             val prefs = newService.getRemotePreferences(REMOTE_GROUP)
-            // 首次连接：把本机暂存的设置迁移给 Remote Preferences，供 Hook 进程读取
-            if (!prefs.contains(KEY_SOUND) && local.contains(KEY_SOUND)) {
+            // 首次连接或离线期间改过设置：把本机设置迁移/覆盖到 Remote Preferences，供 Hook 进程读取
+            if (local.getBoolean(KEY_LOCAL_DIRTY, false) ||
+                (!prefs.contains(KEY_SOUND) && local.contains(KEY_SOUND))
+            ) {
                 writeTo(prefs, readFrom(local))
+                local.edit().putBoolean(KEY_LOCAL_DIRTY, false).apply()
             }
             // 补传此前未能上传的自定义音频
             if (local.getBoolean(KEY_PENDING_CUSTOM, false)) {
@@ -113,7 +120,13 @@ class SettingsRepository(context: Context) {
 
     @Synchronized
     fun setSoundId(id: String) {
-        apply(_settings.value.copy(soundId = id))
+        apply(
+            _settings.value.copy(
+                soundId = id,
+                selectedPack = "",
+                selectedPackSound = "",
+            ),
+        )
     }
 
     @Synchronized
@@ -166,22 +179,7 @@ class SettingsRepository(context: Context) {
      */
     @Synchronized
     fun importCustom(bytes: ByteArray, displayName: String): Boolean {
-        val saved = try {
-            customFile.parentFile?.mkdirs()
-            val tmp = File(customFile.parentFile, "custom_sound.tmp")
-            tmp.writeBytes(bytes)
-            if (tmp.length() != bytes.size.toLong()) {
-                tmp.delete()
-                false
-            } else {
-                if (customFile.exists()) customFile.delete()
-                tmp.renameTo(customFile)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "save custom file failed", t)
-            false
-        }
-        if (!saved) return false
+        if (!writeLocalCustom(bytes)) return false
 
         val current = _settings.value
         val currentService = service
@@ -197,9 +195,63 @@ class SettingsRepository(context: Context) {
                 soundId = SoundCatalog.SOUND_CUSTOM,
                 customName = displayName,
                 soundRev = current.soundRev + 1,
+                selectedPack = "",
+                selectedPackSound = "",
             ),
         )
         return true
+    }
+
+    /**
+     * 选择导入音效包里的某个音效：把该音效复制为自定义音频并同步给 Hook 进程。
+     * @return true 表示已保存；已连接 LSPosed 但写入远程失败时返回 false。
+     */
+    @Synchronized
+    fun selectPackSound(
+        packId: String,
+        packName: String,
+        sound: SoundOption,
+        audioFile: java.io.File,
+    ): Boolean {
+        val bytes = try {
+            audioFile.readBytes()
+        } catch (t: Throwable) {
+            Log.w(TAG, "read pack sound failed", t)
+            return false
+        }
+        if (bytes.isEmpty() || !writeLocalCustom(bytes)) return false
+
+        val current = _settings.value
+        val currentService = service
+        if (currentService != null) {
+            val uploaded = writeRemoteCustom(currentService, bytes)
+            local.edit().putBoolean(KEY_PENDING_CUSTOM, !uploaded).apply()
+            if (!uploaded) return false
+        } else {
+            local.edit().putBoolean(KEY_PENDING_CUSTOM, true).apply()
+        }
+        apply(
+            current.copy(
+                soundId = SoundCatalog.SOUND_CUSTOM,
+                customName = "$packName · ${sound.title}",
+                soundRev = current.soundRev + 1,
+                selectedPack = packId,
+                selectedPackSound = sound.id,
+            ),
+        )
+        return true
+    }
+
+    /** 删除音效包后同步清理当前选择。 */
+    @Synchronized
+    fun onPackRemoved(packId: String) {
+        val current = _settings.value
+        if (current.selectedPack != packId) return
+        if (current.soundId == SoundCatalog.SOUND_CUSTOM) {
+            removeCustom()
+        } else {
+            apply(current.copy(selectedPack = "", selectedPackSound = ""))
+        }
     }
 
     @Synchronized
@@ -213,11 +265,29 @@ class SettingsRepository(context: Context) {
                 customName = "",
                 soundId = if (current.soundId == SoundCatalog.SOUND_CUSTOM) SoundCatalog.DEFAULT_SOUND else current.soundId,
                 soundRev = current.soundRev + 1,
+                selectedPack = "",
+                selectedPackSound = "",
             ),
         )
     }
 
     // ---------------------------------------------------------------- 内部实现
+
+    private fun writeLocalCustom(bytes: ByteArray): Boolean = try {
+        customFile.parentFile?.mkdirs()
+        val tmp = File(customFile.parentFile, "custom_sound.tmp")
+        tmp.writeBytes(bytes)
+        if (tmp.length() != bytes.size.toLong()) {
+            tmp.delete()
+            false
+        } else {
+            if (customFile.exists()) customFile.delete()
+            tmp.renameTo(customFile)
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "save custom file failed", t)
+        false
+    }
 
     private fun apply(next: AppSettings) {
         writeTo(local, next)
@@ -225,9 +295,13 @@ class SettingsRepository(context: Context) {
         if (r != null) {
             try {
                 writeTo(r, next)
+                local.edit().putBoolean(KEY_LOCAL_DIRTY, false).apply()
             } catch (t: Throwable) {
                 Log.w(TAG, "write remote preferences failed", t)
+                local.edit().putBoolean(KEY_LOCAL_DIRTY, true).apply()
             }
+        } else {
+            local.edit().putBoolean(KEY_LOCAL_DIRTY, true).apply()
         }
         _settings.value = next
     }
@@ -241,6 +315,8 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_SMOOTH, s.smoothCorners)
             .putBoolean(KEY_BLUR, s.blurEnabled)
             .putInt(KEY_SOUND_REV, s.soundRev)
+            .putString(KEY_SELECTED_PACK, s.selectedPack)
+            .putString(KEY_SELECTED_PACK_SOUND, s.selectedPackSound)
             .apply()
     }
 
@@ -253,6 +329,8 @@ class SettingsRepository(context: Context) {
             smoothCorners = prefs.getBoolean(KEY_SMOOTH, true),
             blurEnabled = prefs.getBoolean(KEY_BLUR, true),
             soundRev = prefs.getInt(KEY_SOUND_REV, 0),
+            selectedPack = prefs.getString(KEY_SELECTED_PACK, "") ?: "",
+            selectedPackSound = prefs.getString(KEY_SELECTED_PACK_SOUND, "") ?: "",
         )
     } catch (t: Throwable) {
         Log.w(TAG, "read preferences failed", t)
@@ -289,6 +367,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_BLUR = "blur_enabled"
         private const val KEY_PENDING_CUSTOM = "custom_pending_upload"
         private const val KEY_SOUND_REV = "sound_rev"
+        private const val KEY_LOCAL_DIRTY = "local_dirty"
+        private const val KEY_SELECTED_PACK = "selected_pack"
+        private const val KEY_SELECTED_PACK_SOUND = "selected_pack_sound"
 
         const val MIN_VOLUME = 0.2f
         const val MAX_VOLUME = 2.0f
